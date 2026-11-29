@@ -713,6 +713,10 @@ class Vinted:
         attrs = dict(attributes or {})
         if size_id is not None:
             attrs.setdefault("size", [int(size_id)])
+        # Vinted reads the colour only from color_ids; a "color" item attribute
+        # (as listing_from_photos suggests it) is silently dropped.
+        colors = [int(c) for c in color_ids or []]
+        colors += [int(c) for c in attrs.pop("color", []) if int(c) not in colors]
         item_attributes = [{"code": k, "ids": [int(i) for i in v]} for k, v in attrs.items() if k != "condition"]
         item_attributes.append({"code": "condition", "ids": [condition_id(condition)]})
         item: dict[str, Any] = {
@@ -729,7 +733,7 @@ class Vinted:
             "price": _amount(price),
             "package_size_id": package_size_id,
             "shipment_prices": {"domestic": None, "international": None},
-            "color_ids": list(color_ids or []),
+            "color_ids": colors,
             "assigned_photos": [
                 {"id": int(pid), "orientation": 0, "ai_detected": False, "digital_source_type": [], "c2pa_read_error": "other"}
                 for pid in photo_ids
