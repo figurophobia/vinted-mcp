@@ -90,6 +90,21 @@ def test_publish_size_id_in_item_attributes(client: Vinted, fake: FakeTransport,
         assert {"code": "size", "ids": [209]} in upload["item_attributes"]
 
 
+def test_publish_color_attribute_goes_to_color_ids(client: Vinted, fake: FakeTransport, tmp_path) -> None:
+    f = tmp_path / "p.jpg"
+    f.write_bytes(b"x")
+    fake.routes[("POST", "/api/v2/photos")] = ok({"id": 1, "code": 0})
+    fake.routes[("POST", "/api/v2/item_upload/drafts")] = ok({"draft": {"id": 5}, "code": 0})
+    r = client.publish(photo_paths=[str(f)], draft=True, title="sudadera", description="d", price=20,
+                       catalog_id=267, condition="very_good", color_ids=[12],
+                       attributes={"color": [28, 12], "material": [44]})
+    assert r.ok
+    draft = fake.calls[-1]["json"]["draft"]
+    assert draft["color_ids"] == [12, 28]
+    assert all(a["code"] != "color" for a in draft["item_attributes"])
+    assert {"code": "material", "ids": [44]} in draft["item_attributes"]
+
+
 def test_publish_measurements_in_upload_body(client: Vinted, fake: FakeTransport, tmp_path) -> None:
     f = tmp_path / "p.jpg"
     f.write_bytes(b"x")
