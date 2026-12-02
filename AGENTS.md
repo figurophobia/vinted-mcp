@@ -93,6 +93,10 @@ for device signals, return `checkout_url` for the user to finish.
 5b. **Account** — `update_profile(about=…, city=…, show_city=…, photo_path=…)` (only what you pass changes),
    `find_city(name)`, `block_user(user, blocked)`. `send_message(..., photo_paths=[…])` attaches images.
 5. **Buyers** — `list_inbox`, `get_conversation`, `send_message(text, conversation_id=…)`.
+   `get_conversation` is compact: each message has `from` (`me`/`them`/`vinted`), `kind` (`message`,
+   `buyer_offer`, `seller_offer`, `notice` for sold/shipped/cancelled, with `reason` when Vinted gives one),
+   `text` and the ids the write tools take (`entity_id`, `offer_request_id`, `transaction_id`). Photos are
+   counted, not returned; `raw=true` gives Vinted's full payload.
    Offers: `get_offer_status` → `respond_offer(transaction_id, offer_request_id, accept)` or
    `counter_offer(transaction_id, price)`.
 6. **Interested buyers** — `list_item_likers()` (who favourited what; rebuilt from like notifications, the API has

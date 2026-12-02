@@ -249,3 +249,71 @@ def _jwt_iat(tok):
     from vinted_mcp.session import _jwt
 
     return _jwt(tok).get("iat")
+
+
+def _conversation() -> dict:
+    thumbs = [{"type": "thumb70", "url": "https://img/70"}, {"type": "thumb400", "url": "https://img/400"}]
+    return {
+        "id": "conv-1", "conversation_type": "order", "allow_reply": True, "is_deletable": True,
+        "data": {"current_user_side": "seller", "transaction_id": "77", "order_id": "77",
+                 "total_price": {"amount": "16.45", "currency_code": "EUR"},
+                 "items": [{"inventory_item_id": "5", "title": "Jersey", "is_deleted": False,
+                            "photos": [{"url": "https://img/item", "thumbnails": thumbs}]}]},
+        "opposite_users": [{"type": "member", "data": {"id": "2", "login_name": "buyer", "location_description": "España",
+                                                        "photo": {"url": "https://img/avatar", "thumbnails": thumbs}}}],
+        "messages": [
+            {"sender_id": "2", "data": {"entity_type": "message", "created_at_ts": "t1",
+                                        "entity": {"id": 101, "body": "¿Talla S?", "photos": []}}},
+            {"sender_id": "42", "data": {"entity_type": "message", "created_at_ts": "t2",
+                                         "entity": {"id": 102, "body": "", "photos": [{"url": "https://img/p", "thumbnails": thumbs}]}}},
+            {"sender_id": "2", "data": {"entity_type": "offer_request_message", "created_at_ts": "t3", "entity": {
+                "offer_request_id": 9, "price": {"amount": "15.0", "currency_code": "EUR"},
+                "original_price": {"amount": "18.0", "currency_code": "EUR"}, "status": 20,
+                "transaction_id": 77, "user_id": "2", "current": True}}},
+            {"sender_id": "42", "data": {"entity_type": "offer_message", "id": 33, "created_at_ts": "t4", "entity": {
+                "price": {"amount": "16.0", "currency_code": "EUR"}, "user_id": "42", "current": False}}},
+            {"sender_id": "0", "data": {"entity_type": "action_message", "event_group": "shipment",
+                                        "event_type": "shipped_tracked", "created_at_ts": "t5", "entity": {
+                "title": "Paquete enviado. ", "subtitle": "Entrega prevista: Dic 08<br/><a href=\"/\">Seguimiento</a>",
+                "notification": "¡Tu paquete ya está de camino!"}}},
+            {"sender_id": "0", "data": {"entity_type": "status_message", "event_group": "shipment",
+                                        "event_type": "shipment_completed", "created_at_ts": "t6", "entity": {
+                "title": "La compradora ha cancelado este pedido",
+                "interpolation_values": {"title": {"reason": "I bought the wrong size"}}}}},
+        ],
+        "pagination": {"has_next": False},
+    }
+
+
+def test_conversation_from_api_is_compact() -> None:
+    from vinted_mcp.models import conversation_from_api
+
+    c = conversation_from_api(_conversation())
+    assert "img/" not in json.dumps(c)
+    assert c["transaction_id"] == "77" and c["my_side"] == "seller" and c["total_price"] == "16.45"
+    assert c["items"] == [{"id": "5", "title": "Jersey"}]
+    assert c["with"] == [{"id": "2", "login": "buyer", "location": "España"}]
+    msgs = c["messages"]
+    assert [(m["from"], m["kind"]) for m in msgs] == [
+        ("them", "message"), ("me", "message"), ("them", "buyer_offer"), ("me", "seller_offer"),
+        ("vinted", "notice"), ("vinted", "notice")]
+    assert msgs[0] == {"at": "t1", "from": "them", "kind": "message", "entity_id": 101, "text": "¿Talla S?"}
+    assert msgs[1]["photos"] == 1 and "text" not in msgs[1]
+    assert msgs[2]["offer_request_id"] == 9 and msgs[2]["status"] == "accepted" and msgs[2]["original_price"] == "18.0"
+    assert msgs[3]["offer_id"] == 33 and msgs[3]["price"] == "16.0"
+    assert msgs[4]["text"] == "¡Tu paquete ya está de camino!" and msgs[4]["event_type"] == "shipped_tracked"
+    assert msgs[5]["reason"] == "I bought the wrong size" and msgs[5]["title"].startswith("La compradora")
+
+
+def test_conversation_from_api_bounds_text_and_strips_notice_markup() -> None:
+    from vinted_mcp.models import MESSAGE_TEXT_LIMIT, conversation_from_api
+
+    conv = {"opposite_users": [], "messages": [
+        {"sender_id": "1", "data": {"entity_type": "message", "entity": {"id": 1, "body": "x" * 5000}}},
+        {"sender_id": "1", "data": {"entity_type": "message", "entity": {"id": 2, "body": "a <b> c"}}},
+        {"sender_id": "0", "data": {"entity_type": "status_message", "entity": {"title": "Uno<br/>dos <a href='/'>tres</a>"}}},
+    ]}
+    msgs = conversation_from_api(conv)["messages"]
+    assert len(msgs[0]["text"]) == MESSAGE_TEXT_LIMIT
+    assert msgs[1]["text"] == "a <b> c"  # buyer text is kept verbatim
+    assert msgs[2]["title"] == "Uno\ndos tres"
