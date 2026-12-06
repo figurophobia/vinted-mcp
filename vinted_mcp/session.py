@@ -391,8 +391,9 @@ def recover_session(client: Vinted, source: str, domain: str, profile: Optional[
         client._persist()
 
     newer_refresh = _issued(fresh.get("refresh_token_web")) > _issued(mine.get("refresh_token_web"))
+    same_or_newer_refresh = _issued(fresh.get("refresh_token_web")) >= _issued(mine.get("refresh_token_web"))
     newer_access = _issued(fresh.get("access_token_web")) > _issued(mine.get("access_token_web"))
-    if newer_access and _usable(fresh, user_id) and (newer_refresh or not fresh.get("refresh_token_web")):
+    if newer_access and _usable(fresh, user_id) and (same_or_newer_refresh or not fresh.get("refresh_token_web")):
         adopt(fresh)
         return True
     if client.refresh():
@@ -416,8 +417,18 @@ def session_info(path: Optional[str] = None) -> dict:
     access = _jwt(cookies.get("access_token_web"))
     refresh = _jwt(cookies.get("refresh_token_web"))
     user_id = access.get("sub") or refresh.get("sub")
+    now = time.time()
+    access_exp = access.get("exp") if isinstance(access.get("exp"), int) else None
+    refresh_exp = refresh.get("exp") if isinstance(refresh.get("exp"), int) else None
+    access_expired = access_exp is not None and access_exp <= now
+    refresh_expired = refresh_exp is not None and refresh_exp <= now
+    has_refresh = bool(cookies.get("refresh_token_web"))
+    can_refresh = has_refresh and not refresh_expired
     if user_id:
-        state = "signed_in"
+        if (access_expired or not cookies.get("access_token_web")) and not can_refresh:
+            state = "expired"
+        else:
+            state = "signed_in"
     elif access or refresh or cookies.get("anon_id"):
         state = "anonymous"
     elif any(cookies.get(name) for name in _cfg.AUTH_COOKIES):
@@ -429,14 +440,14 @@ def session_info(path: Optional[str] = None) -> dict:
         "session_state": state,
         "domain": session.get("domain") or _cfg.DOMAIN,
         "source": session.get("source"),
-        "has_refresh_token": bool(cookies.get("refresh_token_web")),
+        "has_refresh_token": has_refresh,
     }
     if user_id:
         info["user_id"] = user_id
     for name, claims in (("access_token", access), ("refresh_token", refresh)):
         exp = claims.get("exp")
         if isinstance(exp, int):
-            info[f"{name}_expires_in_s"] = int(exp - time.time())
+            info[f"{name}_expires_in_s"] = int(exp - now)
     return info
 
 

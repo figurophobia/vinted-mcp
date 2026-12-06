@@ -90,3 +90,82 @@ def test_update_draft_tool_forwards_measurements(client, fake, monkeypatch) -> N
     draft = fake.calls[-1]["json"]["draft"]
     assert draft["measurement_width"] == "45" and draft["measurement_length"] == "60"
     assert {"code": "size", "ids": [210]} in draft["item_attributes"]
+
+
+def test_client_reloads_when_session_file_changes(tmp_path, monkeypatch) -> None:
+    import base64
+    import json
+    import time
+
+    def tok(sub: str, exp_in: int) -> str:
+        body = base64.urlsafe_b64encode(json.dumps({"sub": sub, "exp": int(time.time()) + exp_in}).encode()).decode().rstrip("=")
+        return f"h.{body}.s"
+
+    monkeypatch.delenv("VINTED_COOKIES", raising=False)
+    path = str(tmp_path / "session.json")
+    old_tok = tok("42", -60)
+    config.save_session({"domain": "es", "cookies": {"access_token_web": old_tok}}, path)
+    m._init(path, False)
+    assert m._c().cookies()["access_token_web"] == old_tok
+    assert m.session_status()["session_state"] == "expired"
+    assert m.session_status()["logged_in"] is False
+
+    new_tok = tok("42", 3600)
+    config.save_session({"domain": "es", "cookies": {"access_token_web": new_tok, "refresh_token_web": "fresh-rt"}}, path)
+    assert m.session_status()["session_state"] == "signed_in"
+    assert m.session_status()["logged_in"] is True
+    assert m._c().cookies()["access_token_web"] == new_tok
+
+
+def test_session_status_expired_vs_refreshable(tmp_path, monkeypatch) -> None:
+    import base64
+    import json
+    import time
+
+    def tok(sub: str, exp_in: int) -> str:
+        body = base64.urlsafe_b64encode(json.dumps({"sub": sub, "exp": int(time.time()) + exp_in}).encode()).decode().rstrip("=")
+        return f"h.{body}.s"
+
+    monkeypatch.delenv("VINTED_COOKIES", raising=False)
+    path = str(tmp_path / "session.json")
+
+    # Expired access + expired refresh -> expired
+    config.save_session({"domain": "es", "cookies": {
+        "access_token_web": tok("42", -10), "refresh_token_web": tok("42", -5),
+    }}, path)
+    m._init(path, False)
+    st = m.session_status()
+    assert st["session_state"] == "expired" and st["logged_in"] is False
+
+    # Expired access + unexpired refresh -> still signed_in (refreshable)
+    config.save_session({"domain": "es", "cookies": {
+        "access_token_web": tok("42", -10), "refresh_token_web": tok("42", 3600),
+    }}, path)
+    st = m.session_status()
+    assert st["session_state"] == "signed_in" and st["logged_in"] is True
+    assert st["access_token_expires_in_s"] < 0
+
+
+@pytest.mark.parametrize(("resp", "expected"), [
+    (Response(401, {"code": 100, "message_code": "invalid_authentication_token"}), r"HTTP 401:.*invalid_authentication_token"),
+    (Response(429, {"message": "Too many requests"}), r"HTTP 429:.*Too many requests"),
+    (Response(200, "<html>challenge</html>"), r"unexpected non-JSON response from search \(HTTP 200\)"),
+])
+def test_search_surfaces_real_error_instead_of_generic_tool_error(fake, monkeypatch, resp, expected) -> None:
+    fake.routes[("GET", "/svc-catalogue/items")] = resp
+    monkeypatch.setattr(m, "_client", Vinted(domain="de", transport=fake))
+
+    with pytest.raises(ToolError, match=expected):
+        asyncio.run(m.build_server(False).call_tool("search", {"text": "jacke"}))
+
+
+def test_other_tools_surface_real_error_and_keep_checkout_schema(fake, monkeypatch) -> None:
+    fake.routes[("GET", "/api/v2/item_upload/catalogs")] = Response(401, {"code": 100})
+    monkeypatch.setattr(m, "_client", Vinted(domain="de", transport=fake))
+
+    server = m.build_server(True, allow_checkout=True)
+    with pytest.raises(ToolError, match=r"HTTP 401:.*vinted login"):
+        asyncio.run(server.call_tool("list_categories", {}))
+
+    names = {t.name for t in asyncio.run(server.list_tools())}
+    assert "checkout_pay" in names and "search" in names

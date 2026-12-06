@@ -182,6 +182,16 @@ def test_recover_adopts_newer_browser_token_without_refreshing(monkeypatch) -> N
     assert fake.cookie("access_token_web") == newer["access_token_web"] and _refreshes(fake) == 0
 
 
+def test_recover_adopts_newer_access_with_same_refresh_token(monkeypatch) -> None:
+    from vinted_mcp import session as s
+
+    newer_access = {"access_token_web": _tok("1", 3000, T0 + 300), "refresh_token_web": _tok("1", 600000, T0 + 100)}
+    monkeypatch.setattr(s, "read_browser_cookies", lambda *a: dict(newer_access))
+    v, fake = _recovery_client(lambda f: 200)
+    assert s.recover_session(v, "firefox", "es") is True
+    assert fake.cookie("access_token_web") == newer_access["access_token_web"] and _refreshes(fake) == 0
+
+
 def test_recover_never_adopts_older_browser_tokens(monkeypatch) -> None:
     from vinted_mcp import session as s
 

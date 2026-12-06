@@ -93,6 +93,7 @@ class Response:
         if self.blocked:
             return "blocked by anti-bot protection (403 HTML); refresh the session cookies (vinted login --browser)"
         d = self.data
+        parts: list[str] = []
         if isinstance(d, dict):
             parts = [str(d.get(k)) for k in ("message", "message_code", "error", "code") if d.get(k) not in (None, "")]
             errs = d.get("errors")
@@ -101,8 +102,11 @@ class Response:
                     f"{e.get('field', '')}: {e.get('value') or e.get('message') or e}" if isinstance(e, dict) else str(e)
                     for e in errs
                 ))
-            if parts:
-                return f"HTTP {self.status}: " + " | ".join(parts)
+        if self.status == 401:
+            base = f"HTTP 401: {' | '.join(parts)}" if parts else "HTTP 401: unauthorized"
+            return f"{base} (session expired or revoked; re-login with `vinted login --wizard` or `vinted login --browser`)"
+        if parts:
+            return f"HTTP {self.status}: " + " | ".join(parts)
         if self.status == 404:
             return "HTTP 404: not found"
         return f"HTTP {self.status}"

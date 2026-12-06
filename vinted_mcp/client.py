@@ -83,9 +83,13 @@ class Vinted:
         if r.status >= 300:
             self.last_refresh_rejected = r.status in (400, 401)
             return False
+        updated = False
         for name, value in r.set_cookies.items():
             if name in _cfg.AUTH_COOKIES and value:
                 self.http.set_cookie(name, value)
+                updated = True
+        if not updated:
+            return False
         self._persist()
         return True
 
@@ -192,6 +196,8 @@ class Vinted:
         out: list[Item] = []
         for page in range(1, max(1, pages) + 1):
             r = self.search(text, page=page, per_page=per_page, **filters).raise_for_error()
+            if not isinstance(r.data, dict):
+                raise ApiError(f"unexpected non-JSON response from search (HTTP {r.status})", status=r.status)
             items = r.data.get("items") or []
             out.extend(item_from_api(i, self.web) for i in items)
             pag = r.data.get("pagination") or {}

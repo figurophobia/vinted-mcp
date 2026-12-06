@@ -283,6 +283,16 @@ def test_refresh_normalizes_auth_cookies(client: Vinted, fake: FakeTransport) ->
     assert fake.cookie("access_token_web") == "new"
 
 
+def test_refresh_without_auth_cookies_returns_false(client: Vinted, fake: FakeTransport) -> None:
+    fake.routes[("POST", "/web/api/auth/refresh")] = Response(200, {}, set_cookies={})
+    assert client.refresh() is False
+
+
+def test_401_error_reason_mentions_relogin() -> None:
+    r = Response(401, {"code": 100, "message_code": "invalid_authentication_token"})
+    assert "HTTP 401" in r.error_reason and "vinted login" in r.error_reason
+
+
 def test_writes_need_login(fake: FakeTransport) -> None:
     fake._cookies = {}
     v = Vinted(domain="es", transport=fake)

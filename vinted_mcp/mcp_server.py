@@ -14,6 +14,8 @@ from ``--session``, ``VINTED_COOKIES`` or ``~/.config/vinted-mcp/session.json``
 from __future__ import annotations
 
 import argparse
+import functools
+import inspect
 import json
 import os
 import threading
@@ -31,10 +33,13 @@ from .ids import item_id as _iid
 from .session import build_client, session_info
 
 _client: Optional[Vinted] = None
+_managed_client: Optional[Vinted] = None
 _session_path: Optional[str] = None
+_session_sig_loaded: Any = None
 _allow_writes = False
 _allow_checkout = False
 _lock = threading.Lock()  # the client is not designed for concurrent use
+_session_lock = threading.Lock()
 
 Order = Literal["relevance", "newest_first", "price_low_to_high", "price_high_to_low"]
 Condition = Literal["new_with_tags", "new_without_tags", "very_good", "good", "satisfactory"]
@@ -43,17 +48,49 @@ OrderStatus = Literal["all", "in_progress", "completed", "canceled"]
 
 # --- setup -----------------------------------------------------------------
 
+def _session_sig() -> tuple:
+    env = os.environ.get("VINTED_COOKIES")
+    if env:
+        return ("env", env, os.environ.get("VINTED_DOMAIN"))
+    p = _session_path or _cfg.SESSION_PATH
+    try:
+        st = os.stat(p)
+        return ("file", p, st.st_mtime_ns, st.st_size)
+    except OSError:
+        return ("file", p, None, None)
+
+
+def _load_client() -> Vinted:
+    global _client, _managed_client, _session_sig_loaded
+    client = build_client(required=False, path=_session_path)
+    orig_persist = client.persist_fn
+    if orig_persist is not None:
+        def persist_and_track(c: Vinted) -> None:
+            global _session_sig_loaded
+            orig_persist(c)
+            _session_sig_loaded = _session_sig()
+
+        client.persist_fn = persist_and_track
+    _client = _managed_client = client
+    _session_sig_loaded = _session_sig()
+    return client
+
+
 def _init(session: Optional[str], allow_writes: bool, allow_checkout: bool = False) -> None:
-    global _client, _allow_writes, _allow_checkout, _session_path
+    global _allow_writes, _allow_checkout, _session_path
     _allow_writes = allow_writes
     _allow_checkout = allow_checkout
-    if session:
-        _session_path = os.path.join(session, "session.json") if os.path.isdir(session) else session
-    _client = build_client(required=False, path=_session_path)
+    _session_path = (os.path.join(session, "session.json") if os.path.isdir(session) else session) if session else None
+    with _session_lock:
+        _load_client()
 
 
 def _c() -> Vinted:
     assert _client is not None, "server not initialized"
+    if _client is _managed_client:
+        with _session_lock:
+            if _client is _managed_client and _session_sig() != _session_sig_loaded:
+                return _load_client()
     return _client
 
 
@@ -808,6 +845,32 @@ _WRITE_TOOLS = [
 ]
 
 
+def _expose_errors(fn: Any) -> Any:
+    """Surface expected API/session/validation errors as ToolError instead of MCP's generic 'Error executing tool'."""
+    if inspect.iscoroutinefunction(fn):
+        @functools.wraps(fn)
+        async def async_wrapper(*args: Any, **kwargs: Any) -> Any:
+            try:
+                return await fn(*args, **kwargs)
+            except ToolError:
+                raise
+            except (ApiError, ValueError, RuntimeError, FileNotFoundError) as exc:
+                raise ToolError(str(exc)) from None
+
+        return async_wrapper
+
+    @functools.wraps(fn)
+    def sync_wrapper(*args: Any, **kwargs: Any) -> Any:
+        try:
+            return fn(*args, **kwargs)
+        except ToolError:
+            raise
+        except (ApiError, ValueError, RuntimeError, FileNotFoundError) as exc:
+            raise ToolError(str(exc)) from None
+
+    return sync_wrapper
+
+
 def build_server(allow_writes: bool, allow_checkout: bool = False):
     """Create the MCPServer, registering writes and checkout only when allowed."""
     from mcp.server.mcpserver import MCPServer
@@ -828,13 +891,13 @@ def build_server(allow_writes: bool, allow_checkout: bool = False):
         ),
     )
     for fn in _READ_TOOLS:
-        mcp.tool(name=fn.__name__)(fn)
+        mcp.tool(name=fn.__name__)(_expose_errors(fn))
     if allow_writes:
         for fn in _WRITE_TOOLS:
-            mcp.tool(name=fn.__name__)(fn)
+            mcp.tool(name=fn.__name__)(_expose_errors(fn))
     if allow_checkout:
         for fn in _CHECKOUT_TOOLS:
-            mcp.tool(name=fn.__name__)(fn)
+            mcp.tool(name=fn.__name__)(_expose_errors(fn))
     return mcp
 
 
