@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 
 import pytest
 
@@ -65,6 +66,22 @@ def test_item_page_parsing_joins_flight_chunks() -> None:
     assert d["attributes"] == {"status": "Bueno"} and d["seller_id"] == "3" and d["seller"]["name"] == "seller"
 
 
+def test_item_page_parsing_extracts_own_listing_photos_from_bump() -> None:
+    html = _page(
+        [
+            {"name": "bump", "data": {
+                "is_reserved": False, "is_closed": False,
+                "photos": [{"url": "https://img/1.jpg"}, {"url": "https://img/2.jpg"}],
+            }},
+            {"name": "user_info_header", "data": {"seller_id": 42, "name": "me"}},
+        ],
+        {"name": "Watch", "offers": {"price": 450, "priceCurrency": "EUR", "url": "u"}},
+    )
+    d = item_details_from_page(html, 11)
+    assert d["photos"] == ["https://img/1.jpg", "https://img/2.jpg"]
+    assert d["seller_id"] == 42 and d["is_reserved"] is False and d["is_closed"] is False
+
+
 @pytest.mark.parametrize("text", [
     "access_token_web=a; refresh_token_web=r; anon_id=x; _ga=1",
     "Cookie: access_token_web=a; refresh_token_web=r; anon_id=x",
@@ -85,7 +102,8 @@ def test_import_and_build_client(tmp_path) -> None:
     tok = _tok("42", 3600)
     s = import_cookie_text(f"access_token_web={tok}; refresh_token_web=r; _ga=drop", "es", path)
     assert s["cookies"] == {"access_token_web": tok, "refresh_token_web": "r"}
-    assert oct(os.stat(path).st_mode & 0o777) == "0o600"
+    if sys.platform != "win32":
+        assert oct(os.stat(path).st_mode & 0o777) == "0o600"
     v = build_client(path=path)
     assert v.logged_in and v.domain == "es"
     assert session_info(path)["logged_in"] is True

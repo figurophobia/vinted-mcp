@@ -169,3 +169,18 @@ def test_other_tools_surface_real_error_and_keep_checkout_schema(fake, monkeypat
 
     names = {t.name for t in asyncio.run(server.list_tools())}
     assert "checkout_pay" in names and "search" in names
+
+
+def test_listing_options_fills_color_options(client, fake, monkeypatch) -> None:
+    fake.routes[("POST", "/api/v2/item_upload/attributes")] = Response(200, {"code": 0, "attributes": [
+        {"code": "size", "configuration": {"title": "Größe", "required": True, "options": [{"id": 1433, "title": "47 mm"}]}},
+        {"code": "color", "configuration": None},
+    ]})
+    fake.routes[("GET", "/catalogs/3035/package_sizes")] = Response(200, {"package_sizes": [{"id": 2, "title": "Mittel"}]})
+    fake.routes[("GET", "/api/v2/item_upload/colors")] = Response(200, {"code": 0, "colors": [
+        {"id": 1, "title": "Schwarz"}, {"id": 3, "title": "Grau"},
+    ]})
+    monkeypatch.setattr(m, "_client", client)
+    opts = m.listing_options(3035)
+    color_attr = next(a for a in opts["attributes"] if a["code"] == "color")
+    assert color_attr["options"] == [{"id": 1, "title": "Schwarz"}, {"id": 3, "title": "Grau"}]

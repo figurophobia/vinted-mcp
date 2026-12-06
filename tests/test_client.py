@@ -61,6 +61,7 @@ def test_publish_uploads_photos_then_posts_item(client: Vinted, fake: FakeTransp
                        condition="good", brand_id=77600, brand="Nintendo", package_size_id=8,
                        attributes={"video_game_platform": [1265]})
     assert r.ok and r.data["item"]["id"] == 999 and r.data["photo_ids"] == [101, 102]
+    assert r.data["upload_session_id"] == fake.calls[-1]["json"]["upload_session_id"]
     post = fake.calls[-1]
     assert post["headers"] == {"X-Upload-Form": "true"}
     body = post["json"]

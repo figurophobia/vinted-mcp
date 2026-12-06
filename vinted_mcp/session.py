@@ -259,6 +259,67 @@ def _store(cookies: dict[str, str], domain: Optional[str], path: Optional[str], 
 # --- login wizard ---------------------------------------------------------------
 
 
+def _browser_candidates() -> list[str]:
+    """Return ordered, deduplicated Chromium-family executable paths for this OS."""
+    if sys.platform == "win32":
+        specs = (
+            ("PROGRAMFILES", ("Google", "Chrome", "Application", "chrome.exe")),
+            ("PROGRAMFILES(X86)", ("Google", "Chrome", "Application", "chrome.exe")),
+            ("LOCALAPPDATA", ("Google", "Chrome", "Application", "chrome.exe")),
+            ("PROGRAMFILES", ("Chromium", "Application", "chrome.exe")),
+            ("PROGRAMFILES(X86)", ("Microsoft", "Edge", "Application", "msedge.exe")),
+            ("PROGRAMFILES", ("Microsoft", "Edge", "Application", "msedge.exe")),
+        )
+        raw = [os.path.join(base, *parts) for env_var, parts in specs if (base := os.environ.get(env_var))]
+    elif sys.platform == "darwin":
+        raw = [
+            "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+            "/Applications/Chromium.app/Contents/MacOS/Chromium",
+        ]
+    else:
+        raw = [
+            "/usr/bin/chromium",
+            "/usr/bin/google-chrome",
+            "/usr/bin/chromium-browser",
+            "/usr/bin/google-chrome-stable",
+        ]
+    seen: set[str] = set()
+    out: list[str] = []
+    for path in raw:
+        norm = os.path.normpath(path)
+        key = norm.lower() if sys.platform == "win32" else norm
+        if key not in seen:
+            seen.add(key)
+            out.append(path)
+    return out
+
+
+def find_browser_executable(executable: Optional[str] = None) -> Optional[str]:
+    """Resolve the browser executable for :func:`login_wizard`.
+
+    Resolution order:
+    1. Explicit *executable* argument (raises :class:`SessionError` if missing).
+    2. ``VINTED_BROWSER_PATH`` environment variable (raises :class:`SessionError` if missing).
+    3. Platform-appropriate installed Chrome/Chromium/Edge binary.
+    4. ``None`` (fall back to Playwright's bundled Chromium).
+    """
+    if executable:
+        candidate = os.path.expanduser(executable)
+        if not os.path.isfile(candidate):
+            raise SessionError(f"browser executable not found: {executable}")
+        return candidate
+    env_path = os.environ.get("VINTED_BROWSER_PATH")
+    if env_path:
+        candidate = os.path.expanduser(env_path)
+        if not os.path.isfile(candidate):
+            raise SessionError(f"VINTED_BROWSER_PATH executable not found: {env_path}")
+        return candidate
+    for candidate in _browser_candidates():
+        if os.path.isfile(candidate):
+            return candidate
+    return None
+
+
 def login_wizard(domain: Optional[str] = None, path: Optional[str] = None, timeout_s: int = 600,
                  executable: Optional[str] = None) -> dict:
     """Open a dedicated browser, let the user log in, and store that session.
@@ -275,28 +336,43 @@ def login_wizard(domain: Optional[str] = None, path: Optional[str] = None, timeo
     except ImportError as e:  # pragma: no cover - optional dependency
         raise SessionError("the wizard needs playwright: pip install 'vinted-mcp[browser]'") from e
     tld = domain or _cfg.DOMAIN
-    exe = executable or next((p for p in ("/usr/bin/chromium", "/usr/bin/google-chrome", "/usr/bin/chromium-browser")
-                              if os.path.exists(p)), None)
+    exe = find_browser_executable(executable)
+    os.makedirs(WIZARD_PROFILE, exist_ok=True)
     with sync_playwright() as pw:
         ctx = pw.chromium.launch_persistent_context(
             WIZARD_PROFILE, headless=False, executable_path=exe, locale=_cfg.locale(tld),
             args=["--disable-blink-features=AutomationControlled"],
         )
+        origin = f"https://www.vinted.{tld}"
+        prior = {c["name"]: c["value"] for c in ctx.cookies(origin)}
+        prior_refresh = prior.get("refresh_token_web")
+        if prior_refresh or prior.get("access_token_web"):
+            try:
+                for name in _cfg.AUTH_COOKIES:
+                    ctx.clear_cookies(name=name)
+            except TypeError:
+                pass
         page = ctx.pages[0] if ctx.pages else ctx.new_page()
-        page.goto(f"https://www.vinted.{tld}/member/signup/select_type?ref_url=%2F")
+        page.goto(f"{origin}/member/signup/select_type?ref_url=%2F")
         print("Log in to Vinted in the opened window; it closes by itself once you are in.", file=sys.stderr)
         deadline = time.monotonic() + timeout_s
         cookies: dict[str, str] = {}
+        logged_in = False
         while time.monotonic() < deadline:
-            cookies = {c["name"]: c["value"] for c in ctx.cookies(f"https://www.vinted.{tld}")}
-            # Anonymous visitors get access/refresh tokens too; only a token with a user (``sub``) means logged in.
-            if cookies.get("refresh_token_web") and _jwt(cookies.get("access_token_web")).get("sub"):
+            cookies = {c["name"]: c["value"] for c in ctx.cookies(origin)}
+            # Anonymous visitors get access/refresh tokens too; only a fresh token with a user (``sub``) means logged in.
+            access_claims = _jwt(cookies.get("access_token_web"))
+            exp = access_claims.get("exp")
+            fresh_access = bool(access_claims.get("sub")) and (not isinstance(exp, (int, float)) or exp > time.time())
+            rt = cookies.get("refresh_token_web")
+            if rt and rt != prior_refresh and fresh_access:
                 page.wait_for_timeout(2000)
-                cookies = {c["name"]: c["value"] for c in ctx.cookies(f"https://www.vinted.{tld}")}
+                cookies = {c["name"]: c["value"] for c in ctx.cookies(origin)}
+                logged_in = True
                 break
             page.wait_for_timeout(1000)
         ctx.close()
-    if not cookies.get("refresh_token_web"):
+    if not logged_in or not cookies.get("refresh_token_web"):
         raise SessionError("timed out waiting for the Vinted login")
     return _store(cookies, tld, path, source="wizard")
 
@@ -451,5 +527,5 @@ def session_info(path: Optional[str] = None) -> dict:
     return info
 
 
-__all__ = ["SessionError", "build_client", "import_browser", "import_cookie_text", "login_wizard", "parse_cookie_text",
-           "read_browser_cookies", "recover_session", "session_info"]
+__all__ = ["SessionError", "build_client", "find_browser_executable", "import_browser", "import_cookie_text",
+           "login_wizard", "parse_cookie_text", "read_browser_cookies", "recover_session", "session_info"]

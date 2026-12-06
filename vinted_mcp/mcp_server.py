@@ -216,6 +216,10 @@ def listing_options(catalog_id: int) -> dict:
     with _lock:
         a = _c().upload_attributes(catalog_id)
         p = _c().package_sizes(catalog_id)
+        c = _c().colors() if a.ok and any(
+            at.get("code") == "color" and not (at.get("configuration") or {}).get("options")
+            for at in a.data.get("attributes") or []
+        ) else None
     attrs = []
     if a.ok:
         for at in a.data.get("attributes") or []:
@@ -223,6 +227,8 @@ def listing_options(catalog_id: int) -> dict:
             opts = []
             for o in cfg.get("options") or []:
                 opts.extend(o.get("options") or [o])
+            if at.get("code") == "color" and not opts and c is not None and c.ok:
+                opts = c.data.get("colors") or []
             attrs.append({
                 "code": at.get("code"), "title": cfg.get("title"), "required": cfg.get("required"),
                 "selection": cfg.get("selection_type"),

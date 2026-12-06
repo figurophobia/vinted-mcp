@@ -789,6 +789,7 @@ class Vinted:
                           headers={"X-Upload-Form": "true"})
         if isinstance(r.data, dict):
             r.data.setdefault("photo_ids", photo_ids)
+            r.data.setdefault("upload_session_id", temp_uuid)
         return r
 
     def _prepare_item_upload(self, iid: int, changes: dict[str, Any]) -> tuple[dict, str, Optional[Response]]:
