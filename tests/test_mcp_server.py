@@ -90,3 +90,25 @@ def test_update_draft_tool_forwards_measurements(client, fake, monkeypatch) -> N
     draft = fake.calls[-1]["json"]["draft"]
     assert draft["measurement_width"] == "45" and draft["measurement_length"] == "60"
     assert {"code": "size", "ids": [210]} in draft["item_attributes"]
+
+
+def test_get_conversation_compact_by_default_raw_on_request(fake, monkeypatch) -> None:
+    from tests.test_models_session import _conversation
+
+    fake.routes[("GET", "/messaging/main/conversations/conv-1")] = Response(200, _conversation())
+    monkeypatch.setattr(m, "_client", Vinted(domain="es", transport=fake))
+
+    compact = m.get_conversation("conv-1")
+    assert compact["ok"] is True and compact["transaction_id"] == "77"
+    assert "img/" not in str(compact) and len(compact["messages"]) == 6
+
+    raw = m.get_conversation("conv-1", raw=True)
+    assert raw["ok"] is True and "img/avatar" in str(raw["data"])
+
+
+def test_get_conversation_reports_errors_unchanged(fake, monkeypatch) -> None:
+    fake.routes[("GET", "/messaging/main/conversations/gone")] = Response(404, {"message": "not found"})
+    monkeypatch.setattr(m, "_client", Vinted(domain="es", transport=fake))
+
+    out = m.get_conversation("gone")
+    assert out["ok"] is False and out["status"] == 404

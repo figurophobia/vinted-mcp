@@ -236,3 +236,95 @@ def offer_events(conversation: dict) -> list[dict]:
             ev["status_title"] = ent.get("status_title")
         events.append({k: v for k, v in ev.items() if v is not None})
     return events
+
+
+_TAG = re.compile(r"<br\s*/?>|<[^>]+>")
+MESSAGE_TEXT_LIMIT = 2000
+
+
+def _plain(text: Any) -> Optional[str]:
+    """Visible text of a Vinted label: ``<br/>`` becomes a newline, other tags are dropped."""
+    if not isinstance(text, str) or not text:
+        return None
+    out = _TAG.sub(lambda m: "\n" if m.group(0).lower().startswith("<br") else "", text).strip()
+    return out[:MESSAGE_TEXT_LIMIT] or None
+
+
+def conversation_from_api(conv: dict) -> dict:
+    """Compact view of ``GET /messaging/main/conversations/{id}``.
+
+    Keeps what an agent reads and acts on: who wrote each message (``me``,
+    ``them`` or ``vinted`` for system notices), the text, offers with their ids
+    and status, and sale/shipping/cancellation notices. Drops photo
+    thumbnails, avatars and item photo sets, which are most of the payload.
+    ``entity_id`` is the id ``delete_message`` expects; ``offer_request_id``
+    and ``transaction_id`` are the ids ``respond_offer`` and ``send_offer`` use.
+    """
+    data = conv.get("data") or {}
+    others = {}
+    for u in conv.get("opposite_users") or []:
+        d = u.get("data") or {}
+        if d.get("id") is not None:
+            others[str(d["id"])] = {k: v for k, v in {
+                "id": d.get("id"),
+                "login": d.get("login_name"),
+                "location": d.get("location_description"),
+                "last_logged_in_at": d.get("last_logged_in_at"),
+            }.items() if v is not None}
+
+    messages = []
+    for m in conv.get("messages") or []:
+        md = m.get("data") or {}
+        ent = md.get("entity") or {}
+        etype = md.get("entity_type")
+        sender = str(m.get("sender_id") or ent.get("user_id") or "")
+        who = "vinted" if sender in ("", "0") else "them" if sender in others else "me"
+        msg: dict[str, Any] = {"at": md.get("created_at_ts") or m.get("created_at"), "from": who}
+        if etype == "message":
+            body = ent.get("body")
+            msg.update(kind="message", entity_id=ent.get("id"),
+                       text=body[:MESSAGE_TEXT_LIMIT] if isinstance(body, str) else None)
+            if ent.get("photos"):
+                msg["photos"] = len(ent["photos"])
+        elif etype in ("offer_request_message", "offer_message"):
+            price, currency = _money(ent.get("price"))
+            msg.update(
+                kind="buyer_offer" if etype == "offer_request_message" else "seller_offer",
+                price=price, currency=currency or ent.get("currency"),
+                original_price=_money(ent.get("original_price"))[0],
+                current=ent.get("current"), transaction_id=ent.get("transaction_id"),
+            )
+            if etype == "offer_request_message":
+                msg.update(offer_request_id=ent.get("offer_request_id"),
+                           status=OFFER_STATUS.get(ent.get("status"), ent.get("status")))
+            else:
+                msg["offer_id"] = md.get("id")
+        else:
+            reason = (((ent.get("interpolation_values") or {}).get("title") or {}).get("reason"))
+            msg.update(
+                kind="notice", event=md.get("event_group"), event_type=md.get("event_type"),
+                title=_plain(ent.get("title")), text=_plain(ent.get("notification") or ent.get("subtitle")),
+                reason=reason if isinstance(reason, str) else None,
+            )
+        messages.append({k: v for k, v in msg.items() if v not in (None, "")})
+
+    items = [
+        {k: v for k, v in {"id": i.get("inventory_item_id") or i.get("id"), "title": i.get("title"),
+                           "deleted": i.get("is_deleted") or None}.items() if v is not None}
+        for i in data.get("items") or []
+    ]
+    out = {
+        "id": conv.get("id"),
+        "type": conv.get("conversation_type"),
+        "my_side": data.get("current_user_side"),
+        "transaction_id": data.get("transaction_id"),
+        "order_id": data.get("order_id"),
+        "items": items or None,
+        "total_price": _money(data.get("total_price"))[0],
+        "with": list(others.values()),
+        "allow_reply": conv.get("allow_reply"),
+        "is_deletable": conv.get("is_deletable"),
+        "messages": messages,
+        "pagination": conv.get("pagination"),
+    }
+    return {k: v for k, v in out.items() if v is not None}
