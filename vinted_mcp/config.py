@@ -6,7 +6,7 @@ import json
 import os
 from typing import Any
 
-VERSION = "0.2.0"
+VERSION = "0.2.0+lee.1"  # leeclissett fork of 0.2.0: photo_urls, photo_paths gated
 
 
 #: Country domain (``es``, ``fr``, ``it``, ``de``, ``pt``...). Selects the

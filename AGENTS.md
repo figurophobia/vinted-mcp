@@ -10,6 +10,14 @@ server and the CLI both call `vinted_mcp.Vinted`, so a fix lands once.
 Buying is opt-in (`--allow-checkout`) and always two calls: a quote with a one-time code, then a payment
 that needs that code and the total the user confirmed.
 
+## Photos in this fork (leeclissett/vinted-mcp)
+
+MCP tools take photos as `photo_urls` (`update_profile`: `photo_url`): public `https://` URLs of JPEG, PNG, WebP or
+HEIC images, at most 20 MB each and 20 per call, downloaded by the server under SSRF rules
+(`vinted_mcp/photo_urls.py`) and uploaded in the order given. `photo_paths` / `photo_path` (local files on the server)
+are refused unless the server runs with `VINTED_ALLOW_PHOTO_PATHS=1`. A refused or failed URL fails the whole call
+before anything is uploaded. The CLI and library still take local paths.
+
 ## Interfaces
 
 | | MCP server | CLI | Library |
@@ -78,7 +86,7 @@ for device signals, return `checkout_url` for the user to finish.
 1. **Prepare** — `suggest_category(text)` → leaf `catalog_id`; `listing_options(catalog_id)` → required
    attributes (e.g. `video_game_platform`, `condition`) and `package_sizes` (`8` = 5 kg, `9` = 10 kg, `10` = 20 kg
    for consoles); `find_brand("nintendo", catalog_id)` → `brand_id`.
-2. **Publish** — `publish_item(title, description, price, catalog_id, condition, photo_paths, brand_id, brand,
+2. **Publish** — `publish_item(title, description, price, catalog_id, condition, photo_urls, brand_id, brand,
    package_size_id, size_id=…, measurement_width=…, measurement_length=…, attributes={"video_game_platform": [1265]})`
    (`draft=True` for a draft). `size_id` is mirrored into the `size` item attribute (required for many clothing
    categories). Optional cm measurements match the web form "dimensions" fields.
@@ -90,8 +98,8 @@ for device signals, return `checkout_url` for the user to finish.
    `reserve_item(item=…, reserved=false)`, `delete_item(item)`, `publish_draft(id)` / `delete_draft(id)`,
    `item_stats(item)` (views, favourites, likers), `set_holiday_mode(on)` (whole closet),
    `set_bundle_discounts(enabled, {2: 5, 3: 10})`.
-5b. **Account** — `update_profile(about=…, city=…, show_city=…, photo_path=…)` (only what you pass changes),
-   `find_city(name)`, `block_user(user, blocked)`. `send_message(..., photo_paths=[…])` attaches images.
+5b. **Account** — `update_profile(about=…, city=…, show_city=…, photo_url=…)` (only what you pass changes),
+   `find_city(name)`, `block_user(user, blocked)`. `send_message(..., photo_urls=[…])` attaches images.
 5. **Buyers** — `list_inbox`, `get_conversation`, `send_message(text, conversation_id=…)`.
    Offers: `get_offer_status` → `respond_offer(transaction_id, offer_request_id, accept)` or
    `counter_offer(transaction_id, price)`.

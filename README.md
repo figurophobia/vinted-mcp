@@ -24,6 +24,19 @@
   internal API the Vinted web app uses, with no browser automation. <b>Buying is opt-in and needs your explicit confirmation of the exact total.</b>
 </p>
 
+> **Fork note (leeclissett/vinted-mcp).** This is a fork of
+> [figurophobia/vinted-mcp](https://github.com/figurophobia/vinted-mcp) (MIT, all credit to its author) with one
+> change to the MCP server: **photos are passed as `photo_urls`** (public `https://` image URLs, downloaded by the
+> server) and **`photo_paths` / `photo_path` are refused** unless the server runs with
+> `VINTED_ALLOW_PHOTO_PATHS=1`. Upstream uploads any local file an agent names, which would let a manipulated agent
+> attach e.g. the session file to a chat message. Downloads are hardened against SSRF: https on port 443 only, no
+> credentials in the URL, every resolved address must be public (private, loopback, link-local/metadata, CGNAT,
+> unique-local, multicast, reserved and mapped/6to4/Teredo/NAT64 forms are refused), the connection is pinned to
+> the vetted address with SNI and certificate checks for the host name, at most 3 redirects (each re-checked),
+> 10 s connect / 30 s total, at most 20 MB per image and 20 URLs per call, and only JPEG, PNG, WebP and HEIC
+> files (by magic bytes). The files live in a private temporary folder for the duration of the call. See
+> `vinted_mcp/photo_urls.py`. The CLI and the library are unchanged and still take local paths.
+
 ---
 
 One codebase, three interfaces:
@@ -236,7 +249,7 @@ slugs or full URLs.
 | Tool | Required args | What it does |
 |---|---|---|
 | `message_all_likers` | `message` | Seller: message everyone who favourited your active listings (or one item), optionally attaching an offer at `price` or `discount_percent` off the listed price |
-| `listing_from_photos` | `photo_paths` | Upload photos once and propose a listing: category guessed from the photos, required attributes, brand, package sizes and prices (Vinted's recommendation, similar sold items, active listings) |
+| `listing_from_photos` | `photo_urls` | Upload photos once and propose a listing: category guessed from the photos, required attributes, brand, package sizes and prices (Vinted's recommendation, similar sold items, active listings) |
 | `negotiate_offer` | `conversation_id`, `floor` | Seller auto-negotiation, one step: accept a pending offer >= floor, otherwise reject and counter down a concession ladder (never below floor), or remind the buyer of the current price |
 | `relist_item` | `item` | Take a listing down and publish it again (new photos recommended: re-used photos may be flagged as a duplicate) |
 
