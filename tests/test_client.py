@@ -421,3 +421,19 @@ def test_reply_with_photo(client: Vinted, fake: FakeTransport, tmp_path) -> None
                                       "photo_temp_uuids": ["tu-1"]}
     with pytest.raises(ValueError):
         client.reply("c", "  ")
+
+
+@pytest.mark.parametrize("changes, expected", [
+    ({"attributes": {"color": [44, 44]}}, [44]),
+    ({"color_ids": [44, 44]}, [44]),
+    ({"color_ids": [44], "attributes": {"color": [12, 44]}}, [44, 12]),
+    ({"attributes": {"color": []}}, []),
+    ({"color_ids": []}, []),
+    ({"title": "New title"}, [12, 28]),
+])
+def test_edit_colors_replace_stored_values(client, changes, expected):
+    cur = {"title": "Top", "price": 20, "catalog_id": 267, "status_id": 2,
+           "color1_id": 12, "color2_id": 28, "item_attributes": [{"code": "color", "ids": [12]}]}
+    item = client._merged_item(1, cur, changes, "temp", [1])
+    assert item["color_ids"] == expected
+    assert all(a["code"] != "color" for a in item["item_attributes"])

@@ -715,8 +715,7 @@ class Vinted:
             attrs.setdefault("size", [int(size_id)])
         # Vinted reads the colour only from color_ids; a "color" item attribute
         # (as listing_from_photos suggests it) is silently dropped.
-        colors = [int(c) for c in color_ids or []]
-        colors += [int(c) for c in attrs.pop("color", []) if int(c) not in colors]
+        colors = list(dict.fromkeys(int(c) for c in [*(color_ids or []), *attrs.pop("color", [])]))
         item_attributes = [{"code": k, "ids": [int(i) for i in v]} for k, v in attrs.items() if k != "condition"]
         item_attributes.append({"code": "condition", "ids": [condition_id(condition)]})
         item: dict[str, Any] = {
@@ -828,7 +827,12 @@ class Vinted:
         """The upload body for ``cur`` (an ``item_upload`` item) with ``changes`` applied."""
         changes = dict(changes)
         attrs = {a["code"]: a.get("ids") or [] for a in cur.get("item_attributes") or [] if a.get("code")}
-        attrs.update(changes.pop("attributes", None) or {})
+        updates = changes.pop("attributes", None) or {}
+        if "color_ids" in changes or "color" in updates:
+            # Explicit edits replace both stored representations, including when clearing colors.
+            attrs.pop("color", None)
+            changes.setdefault("color_ids", [])
+        attrs.update(updates)
         if changes.get("size_id") is not None:  # a new size_id replaces the stored size attribute
             attrs["size"] = [int(changes["size_id"])]
         condition = changes.pop("condition", None) or (attrs.pop("condition", [None]) or [None])[0] or cur.get("status_id")
