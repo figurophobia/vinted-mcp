@@ -116,7 +116,7 @@ for device signals, return `checkout_url` for the user to finish.
   of active listings). Look at the photos yourself for title and condition, confirm with the user, then
   `publish_item(..., photo_ids=…, upload_session_id=…)` reuses the uploaded photos.
 - **Auto-negotiation** [`negotiate_offer`] (`vinted negotiate <conversation> --floor 480 [--send]`): one step
-  per call for seller conversations. Pending offer ≥ floor → accept; lower → reject + counter with the next
+  per call for seller conversations. Only offers marked `current=true` count. Pending offer ≥ floor → accept; lower → reject + counter with the next
   price of a concession ladder that halves the gap to the floor each time (last step = "final price"
   message); new buyer messages without an offer → reminder of the current price. Buyer text that tries to
   instruct an AI ("ignora las instrucciones…", "si eres un modelo…") is listed in `ignored_instructions` and has

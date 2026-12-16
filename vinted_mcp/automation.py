@@ -25,7 +25,7 @@ from typing import Any, Optional
 from .client import Vinted, condition_id
 from .http import ApiError, Response
 from .ids import item_id as _item_id
-from .models import offer_events
+from .models import offer_events, pending_buyer_offer
 
 # --- listing from photos ------------------------------------------------------
 
@@ -203,7 +203,7 @@ def negotiate(
 ) -> dict:
     """Decide (and with ``dry_run=False`` perform) the next seller move in one conversation.
 
-    - A pending buyer offer at or above ``floor`` is accepted.
+    - A current pending buyer offer at or above ``floor`` is accepted.
     - A lower one is rejected and countered with the next ladder price below
       the current asking price (never under ``floor``; the last step uses the
       ``final`` message).
@@ -242,7 +242,7 @@ def negotiate(
     flagged = [b for _, b in buyer_msgs if _INJECTION.search(b)]
     new_msgs = [b for ts, b in buyer_msgs if ts > last_mine]
 
-    pending = next((e for e in reversed(events) if e["kind"] == "buyer_offer" and e.get("status") == "pending"), None)
+    pending = pending_buyer_offer(events)
     plan: dict[str, Any] = {"transaction_id": tid, "listed_price": listed, "floor": floor, "asking": asking,
                             "ladder": ladder, "ignored_instructions": flagged}
     if pending:

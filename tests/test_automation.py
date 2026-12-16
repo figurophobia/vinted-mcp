@@ -27,7 +27,7 @@ def _msg(user, body, ts):
 def _offer_req(oid, price, status, ts):
     return {"data": {"entity_type": "offer_request_message", "created_at_ts": ts, "entity": {
         "offer_request_id": oid, "price": {"amount": str(price)}, "original_price": {"amount": "500.0"},
-        "status": status, "user_id": BUYER, "transaction_id": 77}}}
+        "status": status, "current": True, "user_id": BUYER, "transaction_id": 77}}}
 
 
 def _seller_offer(price, ts):
@@ -159,3 +159,18 @@ def test_publish_reuses_uploaded_photos(tmp_path) -> None:
     assert not any(c["url"].endswith("/photos") for c in fake.calls)
     with pytest.raises(ValueError):
         v.publish(photo_ids=[1], title="t", description="d", price=1, catalog_id=1, condition="good")
+
+
+@pytest.mark.parametrize("price", [450, 490])
+@pytest.mark.parametrize("current", [False, None])
+def test_negotiate_ignores_stale_or_unconfirmed_offers(price, current):
+    offer = _offer_req(9, price, 10, "t1")
+    entity = offer["data"]["entity"]
+    if current is None:
+        del entity["current"]
+    else:
+        entity["current"] = current
+    v, fake = _neg_client([offer])
+    plan = automation.negotiate(v, "c", floor=480, dry_run=False)
+    assert plan["action"] == "wait"
+    assert all(call["method"] == "GET" for call in fake.calls)
