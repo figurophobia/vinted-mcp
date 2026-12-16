@@ -190,7 +190,7 @@ slugs or full URLs.
 | `my_items` | — | Your own listings including hidden, reserved, drafts and ones under review (status flags) |
 | `list_favorites` | — | Listings you have favourited |
 | `list_inbox` | — | Conversations (inquiries, orders, Vinted notices) |
-| `get_conversation` | `conversation_id` | Full conversation: messages, offers, transaction id and status |
+| `get_conversation` | `conversation_id` | Full conversation by default. Set `raw=false` for compact messages, offers and notices at the top level. Sender may be `unknown`. Use the default for complete text when `truncated=true` (2,000 characters per field). |
 | `get_offer_status` | `conversation_id` | Offer history of a conversation (buyer offers with status, seller offers) plus its transaction id |
 | `list_item_likers` | — | Members who favourited your listings (optionally one item): item_id, user_id, login, when |
 | `item_stats` | `item` | Views and favourites of one of your listings, who favourited it, and daily bump stats when bumped |

@@ -247,14 +247,14 @@ def _plain(text: Any) -> Optional[str]:
     if not isinstance(text, str) or not text:
         return None
     out = _TAG.sub(lambda m: "\n" if m.group(0).lower().startswith("<br") else "", text).strip()
-    return out[:MESSAGE_TEXT_LIMIT] or None
+    return out or None
 
 
-def conversation_from_api(conv: dict) -> dict:
+def conversation_from_api(conv: dict, my_id: int | str | None = None) -> dict:
     """Compact view of ``GET /messaging/main/conversations/{id}``.
 
     Keeps what an agent reads and acts on: who wrote each message (``me``,
-    ``them`` or ``vinted`` for system notices), the text, offers with their ids
+    ``them``, ``unknown`` or ``vinted`` for system notices), the text, offers with their ids
     and status, and sale/shipping/cancellation notices. Drops photo
     thumbnails, avatars and item photo sets, which are most of the payload.
     ``entity_id`` is the id ``delete_message`` expects; ``offer_request_id``
@@ -277,13 +277,21 @@ def conversation_from_api(conv: dict) -> dict:
         md = m.get("data") or {}
         ent = md.get("entity") or {}
         etype = md.get("entity_type")
-        sender = str(m.get("sender_id") or ent.get("user_id") or "")
-        who = "vinted" if sender in ("", "0") else "them" if sender in others else "me"
+        sender = m.get("sender_id")
+        if sender is None:
+            sender = ent.get("user_id")
+        who = "unknown"
+        if sender in (0, "0") or (sender is None and etype in ("status_message", "action_message")):
+            who = "vinted"
+        elif sender is not None and str(sender) in others:
+            who = "them"
+        elif my_id is not None and str(sender) == str(my_id):
+            who = "me"
         msg: dict[str, Any] = {"at": md.get("created_at_ts") or m.get("created_at"), "from": who}
         if etype == "message":
             body = ent.get("body")
             msg.update(kind="message", entity_id=ent.get("id"),
-                       text=body[:MESSAGE_TEXT_LIMIT] if isinstance(body, str) else None)
+                       text=body if isinstance(body, str) else None)
             if ent.get("photos"):
                 msg["photos"] = len(ent["photos"])
         elif etype in ("offer_request_message", "offer_message"):
@@ -300,12 +308,18 @@ def conversation_from_api(conv: dict) -> dict:
             else:
                 msg["offer_id"] = md.get("id")
         else:
-            reason = (((ent.get("interpolation_values") or {}).get("title") or {}).get("reason"))
+            values = ent.get("interpolation_values")
+            title = values.get("title") if isinstance(values, dict) else None
+            reason = title.get("reason") if isinstance(title, dict) else None
             msg.update(
                 kind="notice", event=md.get("event_group"), event_type=md.get("event_type"),
                 title=_plain(ent.get("title")), text=_plain(ent.get("notification") or ent.get("subtitle")),
                 reason=reason if isinstance(reason, str) else None,
             )
+        for key in ("text", "title", "reason"):
+            if msg.get(key) and len(msg[key]) > MESSAGE_TEXT_LIMIT:
+                msg[key] = msg[key][:MESSAGE_TEXT_LIMIT]
+                msg["truncated"] = True
         messages.append({k: v for k, v in msg.items() if v not in (None, "")})
 
     items = [
@@ -321,6 +335,7 @@ def conversation_from_api(conv: dict) -> dict:
         "order_id": data.get("order_id"),
         "items": items or None,
         "total_price": _money(data.get("total_price"))[0],
+        "currency": _money(data.get("total_price"))[1],
         "with": list(others.values()),
         "allow_reply": conv.get("allow_reply"),
         "is_deletable": conv.get("is_deletable"),

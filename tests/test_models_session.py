@@ -288,7 +288,7 @@ def _conversation() -> dict:
 def test_conversation_from_api_is_compact() -> None:
     from vinted_mcp.models import conversation_from_api
 
-    c = conversation_from_api(_conversation())
+    c = conversation_from_api(_conversation(), my_id=42)
     assert "img/" not in json.dumps(c)
     assert c["transaction_id"] == "77" and c["my_side"] == "seller" and c["total_price"] == "16.45"
     assert c["items"] == [{"id": "5", "title": "Jersey"}]
@@ -314,6 +314,21 @@ def test_conversation_from_api_bounds_text_and_strips_notice_markup() -> None:
         {"sender_id": "0", "data": {"entity_type": "status_message", "entity": {"title": "Uno<br/>dos <a href='/'>tres</a>"}}},
     ]}
     msgs = conversation_from_api(conv)["messages"]
-    assert len(msgs[0]["text"]) == MESSAGE_TEXT_LIMIT
+    assert len(msgs[0]["text"]) == MESSAGE_TEXT_LIMIT and msgs[0]["truncated"]
     assert msgs[1]["text"] == "a <b> c"  # buyer text is kept verbatim
     assert msgs[2]["title"] == "Uno\ndos tres"
+
+
+def test_compact_unknown_senders_and_long_notices():
+    from vinted_mcp.models import conversation_from_api, MESSAGE_TEXT_LIMIT
+
+    conv = _conversation()
+    conv["opposite_users"] = []
+    del conv["messages"][1]["sender_id"]
+    notice = conv["messages"][-1]["data"]["entity"]
+    notice["interpolation_values"]["title"]["reason"] = "x" * 3000
+    msgs = conversation_from_api(conv)["messages"]
+    assert msgs[0]["from"] == msgs[1]["from"] == "unknown"
+    assert msgs[-1]["truncated"] and len(msgs[-1]["reason"]) == MESSAGE_TEXT_LIMIT
+    notice["interpolation_values"]["title"] = "other"
+    assert "reason" not in conversation_from_api(conv)["messages"][-1]

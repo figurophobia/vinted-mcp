@@ -128,6 +128,11 @@ class Vinted:
             self._me = r.data.get("user") or {}
         return self._me
 
+    @property
+    def cached_user_id(self) -> Optional[int]:
+        """Signed-in member id when already known, without a profile request."""
+        return (self._me or {}).get("id")
+
     def my_id(self) -> int:
         return int(self.me()["id"])
 
