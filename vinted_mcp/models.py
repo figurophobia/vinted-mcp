@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import asdict, dataclass, field
+from html import unescape
 from typing import Any, Optional
 
 
@@ -211,8 +212,12 @@ def offer_events(conversation: dict) -> list[dict]:
     ``kind`` is ``"buyer_offer"`` (an ``offer_request``; the seller answers it
     with ``respond_offer``) or ``"seller_offer"`` (a price the seller proposed;
     for the buyer, accepting it means checking out, which is done by hand).
+    ``direction`` is relative to ``data.current_user_side`` (buyer/seller),
+    or ``unknown`` when that side is unavailable. No sender identity is inferred.
+    An accepted offer is not payment confirmation.
     """
     events: list[dict] = []
+    side = (conversation.get("data") or {}).get("current_user_side")
     for m in conversation.get("messages") or []:
         data = m.get("data") or {}
         ent = data.get("entity") or {}
@@ -220,7 +225,10 @@ def offer_events(conversation: dict) -> list[dict]:
         if etype not in ("offer_request_message", "offer_message"):
             continue
         price = ent.get("price") or {}
+        initiator = "buyer" if etype == "offer_request_message" else "seller"
         ev = {
+            "direction": ("outgoing" if side == initiator else "incoming")
+            if side in ("buyer", "seller") else "unknown",
             "kind": "buyer_offer" if etype == "offer_request_message" else "seller_offer",
             "id": ent.get("offer_request_id") or data.get("id"),
             "price": price.get("amount"),
@@ -235,4 +243,32 @@ def offer_events(conversation: dict) -> list[dict]:
             ev["status"] = OFFER_STATUS.get(ent.get("status"), ent.get("status"))
             ev["status_title"] = ent.get("status_title")
         events.append({k: v for k, v in ev.items() if v is not None})
+    return events
+
+
+def order_events(conversation: dict) -> list[dict]:
+    """Minimal legacy order notices in message order; titles remain untrusted text.
+
+    Deliberately exclude subtitles, actions, contact and shipping artifacts.
+    Event types are returned verbatim, not interpreted as payment confirmation.
+    """
+    events: list[dict] = []
+    if conversation.get("conversation_type") != "order":
+        return events
+    entity_types = {"legacy_status": "status_message", "legacy_action": "action_message"}
+    for message in conversation.get("messages") or []:
+        data = message.get("data") or {}
+        expected = entity_types.get(message.get("message_type"))
+        if expected is None or data.get("entity_type") != expected:
+            continue
+        entity = data.get("entity") or {}
+        title = entity.get("title")
+        event = {
+            "message_id": message.get("id"),
+            "created_at": data.get("created_at_ts"),
+            "event_type": data.get("event_type"),
+            "title": re.sub(r"<[^>]*>", "", unescape(title)).strip()
+            if isinstance(title, str) else None,
+        }
+        events.append({key: value for key, value in event.items() if type(value) in (str, int, float)})
     return events

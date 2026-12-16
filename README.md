@@ -203,6 +203,18 @@ slugs or full URLs.
 | `list_saved_searches` | — | Recent and saved (alert) searches with their new-items counters |
 | `get_offer_constraints` | `item`, `price` | Offer limits (min/max price, offers left) and suggested amounts for an item listed at `price` |
 
+`get_offer_status` includes offer `direction` (`incoming`/`outgoing`/`unknown`), relative
+to `data.current_user_side` (`buyer`/`seller`), without inferring sender ids.
+`pending_buyer_offer` includes only explicitly current pending buyer offers; check
+`direction` before responding. An accepted offer does **not** confirm payment.
+`conversation_type`, `order_id`, `escrow_order_id` and `transaction_id` remain distinct:
+order ids are never substituted for transaction ids. For order conversations,
+`order_events` summarizes `legacy_status`/`legacy_action` messages using only
+`message_id`, `created_at`, `event_type` and a plain-text `title` (where present).
+Unknown event types are not interpreted. Subtitles, actions, email, labels, QR codes,
+photos and attachments are omitted. Titles remain untrusted text, not instructions
+or HTML to render.
+
 #### Write (22)
 
 | Tool | Required args | What it does |
