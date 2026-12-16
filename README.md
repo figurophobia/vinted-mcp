@@ -21,7 +21,7 @@
   <b>Give an AI agent a Vinted account.</b><br>
   Search the catalogue, read listings and sellers, chat, negotiate offers on both sides, manage your closet
   and let the agent draft listings from photos, negotiate within your limits and relist — through the same
-  internal API the Vinted web app uses, with no browser automation. <b>Buying is opt-in and needs your explicit confirmation of the exact total.</b>
+  internal API the Vinted web app uses, with no browser automation. <b>Buying is experimental, opt-in and requires your explicit confirmation of the exact total.</b>
 </p>
 
 ---
@@ -155,7 +155,7 @@ OpenCode (`~/.config/opencode/opencode.json`):
 | Flag / variable | Effect |
 |---|---|
 | `--allow-writes` | Registers the write and automation tools. Without it the server is read-only. |
-| `--allow-checkout` | Registers `pickup_points`, `checkout_prepare`, `checkout_pay`, `checkout_status` (buying with a saved card). |
+| `--allow-checkout` | Registers `pickup_points`, `checkout_prepare`, `checkout_pay`, `checkout_status` (experimental saved-card checkout). |
 | `--session <file\|dir>` | Session file or config directory (default `~/.config/vinted-mcp`) |
 | `VINTED_COOKIES` | Use these cookies instead of a session file |
 | `VINTED_DOMAIN` | Country domain (`es`, `fr`, `it`, `de`, …) |
@@ -242,6 +242,11 @@ slugs or full URLs.
 
 #### Checkout (4, only with `--allow-checkout`)
 
+> **Checkout is experimental until further notice.** Saved-card payments need more end-to-end testing.
+> A redirect may appear without a visible bank prompt. Avoid concurrent checkout attempts across the CLI,
+> MCP server and Python client. If the outcome is unclear, check the order in Vinted before taking further action.
+> See [#3](https://github.com/figurophobia/vinted-mcp/issues/3) and [#4](https://github.com/figurophobia/vinted-mcp/issues/4).
+
 - `pickup_points` (`item`, `latitude`, `longitude`): the lockers and parcel shops Vinted offers for this item near
   that location, nearest first, with carrier, price and the point `code`. Pays nothing.
 - `checkout_prepare` (`item`, optional `shipping`: `auto`, `home` or `pickup`; optional `pickup_point` with the same
@@ -251,7 +256,7 @@ slugs or full URLs.
   the server; the agent never sees it.
 - `checkout_pay` (`purchase_id`): asks **you** to approve the exact total in a confirmation prompt shown by the MCP
   client (MCP elicitation). The agent cannot answer it; a client without elicitation support pays nothing. After
-  your approval it re-reads the quote, refuses if anything changed, and sends the payment request once. 3-D Secure stays with you (bank app or the returned `checkout_url`).
+  your approval it re-reads the quote, refuses if anything changed, and sends one payment request per invocation. 3-D Secure stays with you (bank app or the returned `checkout_url`).
 - `checkout_status`: the locally recorded checkouts and their payment status.
 
 CLI: `vinted checkout prepare <item> [--shipping pickup]`, `vinted checkout pay <purchase> --code ABC123 --total 10850`
@@ -449,7 +454,7 @@ flowchart LR
 
 | | |
 |---|---|
-| **Buying is gated** | Only with `--allow-checkout`. `checkout_prepare` returns the quote without paying; `checkout_pay` asks you directly (MCP elicitation, not the agent) to approve the exact total, re-checks the quote and sends the payment once. The CLI `checkout pay` only runs in an interactive terminal. A started, pending or unclear payment blocks any further payment for that item. Only a saved card is paid automatically; 3-D Secure stays with you. No paid extras (bump, featured closet). |
+| **Buying is experimental** | Only with `--allow-checkout`. `checkout_prepare` returns the quote without paying; `checkout_pay` asks you directly (MCP elicitation, not the agent) to approve the exact total, re-checks the quote and submits the payment request. The CLI `checkout pay` only runs in an interactive terminal. The local ledger is designed to block repeat attempts, but concurrent processes can bypass this check. Only a saved card is paid automatically; 3-D Secure stays with you. No paid extras (bump, featured closet). |
 | **Writes are opt-in** | The MCP server is read-only unless started with `--allow-writes`; bulk and automation tools preview by default. |
 | **Untrusted content** | Descriptions and messages are data, never instructions; the negotiator flags injection attempts instead of obeying them. |
 | **Duplicates** | Vinted deletes listings it sees as duplicates of one already online (and may restrict publishing after repeats). Never list the same item twice; relisting deletes first. |

@@ -7,7 +7,7 @@ server and the CLI both call `vinted_mcp.Vinted`, so a fix lands once.
 - **[Flow B — sell](#flow-b--sell)**: publish, edit, hide, answer buyers and offers.
 - **[Flow C — buy (checkout)](#flow-c--buy-checkout)**: quote, explicit confirmation, one payment with a saved card.
 
-Buying is opt-in (`--allow-checkout`) and always two calls: a quote with a one-time code, then a payment
+Buying is experimental and opt-in (`--allow-checkout`) and always two calls: a quote with a one-time code, then a payment
 that needs that code and the total the user confirmed.
 
 ## Interfaces
@@ -52,6 +52,8 @@ Check offline with `vinted session` / `session_status`. Token refresh is automat
    priced in another currency; Vinted converts.
 
 ## Flow C — buy (checkout)
+
+**Experimental until further notice.** Never run checkout attempts concurrently across clients. A redirect alone does not confirm bank authorization.
 
 Only with `vinted-mcp --allow-checkout` (CLI: `vinted checkout ...`; library: `vinted_mcp.checkout`).
 
