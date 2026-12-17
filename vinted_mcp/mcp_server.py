@@ -14,6 +14,8 @@ from ``--session``, ``VINTED_COOKIES`` or ``~/.config/vinted-mcp/session.json``
 from __future__ import annotations
 
 import argparse
+import functools
+import inspect
 import json
 import os
 import threading
@@ -179,13 +181,18 @@ def listing_options(catalog_id: int) -> dict:
     with _lock:
         a = _c().upload_attributes(catalog_id)
         p = _c().package_sizes(catalog_id)
-    attrs = []
-    if a.ok:
-        for at in a.data.get("attributes") or []:
+        attrs = []
+        colors = None
+        for at in (a.data.get("attributes") or []) if a.ok and isinstance(a.data, dict) else []:
             cfg = at.get("configuration") or {}
             opts = []
             for o in cfg.get("options") or []:
-                opts.extend(o.get("options") or [o])
+                opts.extend(o.get("options") or ([] if o.get("type") == "group" else [o]))
+            if at.get("code") == "color" and not opts:
+                if colors is None:
+                    colors = _c().colors()
+                if colors.ok and isinstance(colors.data, dict):
+                    opts = colors.data.get("colors") or []
             attrs.append({
                 "code": at.get("code"), "title": cfg.get("title"), "required": cfg.get("required"),
                 "selection": cfg.get("selection_type"),
@@ -825,6 +832,32 @@ _WRITE_TOOLS = [
 ]
 
 
+def _expose_errors(fn: Any) -> Any:
+    """Surface expected API/session/validation errors as ToolError instead of MCP's generic 'Error executing tool'."""
+    if inspect.iscoroutinefunction(fn):
+        @functools.wraps(fn)
+        async def async_wrapper(*args: Any, **kwargs: Any) -> Any:
+            try:
+                return await fn(*args, **kwargs)
+            except ToolError:
+                raise
+            except (ApiError, ValueError) as exc:
+                raise ToolError(str(exc)[:500]) from None
+
+        return async_wrapper
+
+    @functools.wraps(fn)
+    def sync_wrapper(*args: Any, **kwargs: Any) -> Any:
+        try:
+            return fn(*args, **kwargs)
+        except ToolError:
+            raise
+        except (ApiError, ValueError) as exc:
+            raise ToolError(str(exc)[:500]) from None
+
+    return sync_wrapper
+
+
 def build_server(allow_writes: bool, allow_checkout: bool = False):
     """Create the MCPServer, registering writes and checkout only when allowed."""
     from mcp.server.mcpserver import MCPServer
@@ -845,13 +878,13 @@ def build_server(allow_writes: bool, allow_checkout: bool = False):
         ),
     )
     for fn in _READ_TOOLS:
-        mcp.tool(name=fn.__name__)(fn)
+        mcp.tool(name=fn.__name__)(_expose_errors(fn))
     if allow_writes:
         for fn in _WRITE_TOOLS:
-            mcp.tool(name=fn.__name__)(fn)
+            mcp.tool(name=fn.__name__)(_expose_errors(fn))
     if allow_checkout:
         for fn in _CHECKOUT_TOOLS:
-            mcp.tool(name=fn.__name__)(fn)
+            mcp.tool(name=fn.__name__)(_expose_errors(fn))
     return mcp
 
 

@@ -197,6 +197,8 @@ class Vinted:
         out: list[Item] = []
         for page in range(1, max(1, pages) + 1):
             r = self.search(text, page=page, per_page=per_page, **filters).raise_for_error()
+            if not isinstance(r.data, dict):
+                raise ApiError(f"unexpected non-JSON response from search (HTTP {r.status})", status=r.status)
             items = r.data.get("items") or []
             out.extend(item_from_api(i, self.web) for i in items)
             pag = r.data.get("pagination") or {}
@@ -762,7 +764,7 @@ class Vinted:
 
         ``fields`` are :meth:`build_item` keyword arguments (minus photo ids /
         temp uuid). If the photo uploads succeed but the final POST fails the
-        returned response carries ``data["photo_ids"]`` so nothing is lost.
+        JSON object response includes ``photo_ids`` and ``upload_session_id``.
         """
         self._require_login()
         if photo_ids:
@@ -791,6 +793,7 @@ class Vinted:
                           headers={"X-Upload-Form": "true"})
         if isinstance(r.data, dict):
             r.data.setdefault("photo_ids", photo_ids)
+            r.data.setdefault("upload_session_id", temp_uuid)
         return r
 
     def _prepare_item_upload(self, iid: int, changes: dict[str, Any]) -> tuple[dict, str, Optional[Response]]:

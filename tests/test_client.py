@@ -61,6 +61,7 @@ def test_publish_uploads_photos_then_posts_item(client: Vinted, fake: FakeTransp
                        condition="good", brand_id=77600, brand="Nintendo", package_size_id=8,
                        attributes={"video_game_platform": [1265]})
     assert r.ok and r.data["item"]["id"] == 999 and r.data["photo_ids"] == [101, 102]
+    assert r.data["upload_session_id"] == fake.calls[-1]["json"]["upload_session_id"]
     post = fake.calls[-1]
     assert post["headers"] == {"X-Upload-Form": "true"}
     body = post["json"]
@@ -437,3 +438,26 @@ def test_edit_colors_replace_stored_values(client, changes, expected):
     item = client._merged_item(1, cur, changes, "temp", [1])
     assert item["color_ids"] == expected
     assert all(a["code"] != "color" for a in item["item_attributes"])
+
+
+def test_401_error_reason_mentions_relogin() -> None:
+    r = Response(401, {"code": 100, "message_code": "invalid_authentication_token"})
+    assert "HTTP 401" in r.error_reason and "vinted login" in r.error_reason
+
+
+def test_reuse_upload_after_rejected_draft(client, fake, tmp_path):
+    path = tmp_path / "listing.jpg"
+    path.write_bytes(b"photo")
+    fake.routes[("POST", "/api/v2/photos")] = ok({"id": 101})
+    route = ("POST", "/api/v2/item_upload/drafts")
+    fake.routes[route] = Response(422, {"message": "Check title"})
+    fields = dict(draft=True, title="Top", description="Cotton", price=20, catalog_id=267, condition="good")
+    r = client.publish(photo_paths=[str(path)], **fields)
+    assert not r.ok and r.data["photo_ids"] == [101]
+    upload_id = fake.calls[-1]["json"]["upload_session_id"]
+    assert r.data["upload_session_id"] == upload_id
+    fake.routes[route] = ok({"draft": {"id": 4}})
+    fields["title"] = "Cotton top"
+    assert client.publish(photo_ids=r.data["photo_ids"], upload_session_id=upload_id, **fields).ok
+    assert len(fake.calls) == 3
+    assert fake.calls[-1]["json"]["upload_session_id"] == upload_id

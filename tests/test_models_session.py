@@ -332,3 +332,19 @@ def test_compact_unknown_senders_and_long_notices():
     assert msgs[-1]["truncated"] and len(msgs[-1]["reason"]) == MESSAGE_TEXT_LIMIT
     notice["interpolation_values"]["title"] = "other"
     assert "reason" not in conversation_from_api(conv)["messages"][-1]
+
+
+def test_item_page_parsing_extracts_own_listing_photos_from_bump() -> None:
+    html = _page(
+        [
+            {"name": "bump", "data": {
+                "is_reserved": False, "is_closed": False,
+                "photos": [{"url": "https://img/1.jpg"}, {"url": "https://img/2.jpg"}],
+            }},
+            {"name": "user_info_header", "data": {"seller_id": 42, "name": "me"}},
+        ],
+        {"name": "Watch", "offers": {"price": 450, "priceCurrency": "EUR", "url": "u"}},
+    )
+    d = item_details_from_page(html, 11)
+    assert d["photos"] == ["https://img/1.jpg", "https://img/2.jpg"]
+    assert d["seller_id"] == 42 and d["is_reserved"] is False and d["is_closed"] is False

@@ -116,3 +116,72 @@ def test_get_conversation_reports_errors_unchanged(fake, monkeypatch) -> None:
 
     out = m.get_conversation("gone", raw=False)
     assert out["ok"] is False and out["status"] == 404
+
+
+def test_session_status_expired_vs_refreshable(tmp_path, monkeypatch) -> None:
+    import base64
+    import json
+    import time
+
+    def tok(sub: str, exp_in: int) -> str:
+        body = base64.urlsafe_b64encode(json.dumps({"sub": sub, "exp": int(time.time()) + exp_in}).encode()).decode().rstrip("=")
+        return f"h.{body}.s"
+
+    monkeypatch.delenv("VINTED_COOKIES", raising=False)
+    path = str(tmp_path / "session.json")
+
+    # Expired access + expired refresh -> expired
+    config.save_session({"domain": "es", "cookies": {
+        "access_token_web": tok("42", -10), "refresh_token_web": tok("42", -5),
+    }}, path)
+    m._init(path, False)
+    st = m.session_status()
+    assert st["session_state"] == "expired" and st["logged_in"] is False
+
+    # Expired access + unexpired refresh -> still signed_in (refreshable)
+    config.save_session({"domain": "es", "cookies": {
+        "access_token_web": tok("42", -10), "refresh_token_web": tok("42", 3600),
+    }}, path)
+    st = m.session_status()
+    assert st["session_state"] == "signed_in" and st["logged_in"] is True
+    assert st["access_token_expires_in_s"] < 0
+
+
+@pytest.mark.parametrize(("resp", "expected"), [
+    (Response(401, {"code": 100, "message_code": "invalid_authentication_token"}), r"HTTP 401:.*invalid_authentication_token"),
+    (Response(429, {"message": "Too many requests"}), r"HTTP 429:.*Too many requests"),
+    (Response(200, "<html>challenge</html>"), r"unexpected non-JSON response from search \(HTTP 200\)"),
+])
+def test_search_surfaces_real_error_instead_of_generic_tool_error(fake, monkeypatch, resp, expected) -> None:
+    fake.routes[("GET", "/svc-catalogue/items")] = resp
+    monkeypatch.setattr(m, "_client", Vinted(domain="de", transport=fake))
+
+    with pytest.raises(ToolError, match=expected):
+        asyncio.run(m.build_server(False).call_tool("search", {"text": "jacke"}))
+
+
+def test_other_tools_surface_real_error_and_keep_checkout_schema(fake, monkeypatch) -> None:
+    fake.routes[("GET", "/api/v2/item_upload/catalogs")] = Response(401, {"code": 100})
+    monkeypatch.setattr(m, "_client", Vinted(domain="de", transport=fake))
+
+    server = m.build_server(True, allow_checkout=True)
+    with pytest.raises(ToolError, match=r"HTTP 401:.*vinted login"):
+        asyncio.run(server.call_tool("list_categories", {}))
+
+    names = {t.name for t in asyncio.run(server.list_tools())}
+    assert "checkout_pay" in names and "search" in names
+
+
+def test_listing_options_fills_color_options(client, fake, monkeypatch) -> None:
+    fake.routes[("POST", "/api/v2/item_upload/attributes")] = Response(200, {"code": 0, "attributes": [
+        {"code": "size", "configuration": {"title": "Größe", "required": True, "options": [{"id": 1433, "title": "47 mm"}]}},
+        {"code": "color", "configuration": None},
+    ]})
+    fake.routes[("GET", "/catalogs/3035/package_sizes")] = Response(200, {"package_sizes": [{"id": 2, "title": "Mittel"}]})
+    fake.routes[("GET", "/api/v2/item_upload/colors")] = Response(200, {"code": 0, "colors": [
+        {"id": 1, "title": "Schwarz"}, {"id": 3, "title": "Grau"},
+    ]})
+    monkeypatch.setattr(m, "_client", client)
+    opts = m.listing_options(3035)
+    color_attr = next(a for a in opts["attributes"] if a["code"] == "color")
+    assert color_attr["options"] == [{"id": 1, "title": "Schwarz"}, {"id": 3, "title": "Grau"}]

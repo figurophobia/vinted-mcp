@@ -177,8 +177,10 @@ def item_details_from_page(html: str, item_id: int) -> dict:
                 for k in ("name", "feedback_count", "feedback_reputation", "business", "badges", "last_seen", "location")
                 if data.get(k) not in (None, [], "")
             }
-        elif name in ("ask_seller", "buy", "make_offer"):
-            for k in ("can_buy", "instant_buy", "is_hidden", "is_reserved", "seller_id", "reservation", "offer_price"):
+            if data.get("seller_id") is not None and "seller_id" not in out:
+                out["seller_id"] = data["seller_id"]
+        elif name in ("ask_seller", "buy", "make_offer", "bump"):
+            for k in ("can_buy", "instant_buy", "is_hidden", "is_reserved", "is_closed", "seller_id", "reservation", "offer_price"):
                 if k in data and k not in out:
                     out[k] = data[k]
             if data.get("photos") and "photos" not in out:

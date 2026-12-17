@@ -81,7 +81,7 @@ def _client(args: argparse.Namespace, required: bool = True) -> Vinted:
 def cmd_login(args: argparse.Namespace) -> None:
     path = args.session or _cfg.SESSION_PATH
     if args.wizard:
-        s = login_wizard(args.domain, path)
+        s = login_wizard(args.domain, path, executable=args.browser_path)
     elif args.cookies_file:
         text = sys.stdin.read() if args.cookies_file == "-" else open(args.cookies_file, encoding="utf-8").read()
         s = import_cookie_text(text, args.domain, path)
@@ -425,6 +425,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--profile", help="browser profile directory name (e.g. 'Profile 1')")
     p.add_argument("--cookies-file", help="Cookie header / JSON export / cookies.txt ('-' for stdin)")
     p.add_argument("--wizard", action="store_true", help="log in in a dedicated browser window (independent session)")
+    p.add_argument("--browser-path", help="path to Chrome/Chromium/Edge executable for --wizard (or VINTED_BROWSER_PATH)")
     p.add_argument("--domain", help=f"vinted country domain (default {_cfg.DOMAIN})")
     add("session", cmd_session, "show the stored session (offline)")
     add("whoami", cmd_whoami, "show the signed-in member")

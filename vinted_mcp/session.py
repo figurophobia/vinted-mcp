@@ -259,6 +259,67 @@ def _store(cookies: dict[str, str], domain: Optional[str], path: Optional[str], 
 # --- login wizard ---------------------------------------------------------------
 
 
+def _browser_candidates() -> list[str]:
+    """Return ordered, deduplicated Chromium-family executable paths for this OS."""
+    if sys.platform == "win32":
+        specs = (
+            ("PROGRAMFILES", ("Google", "Chrome", "Application", "chrome.exe")),
+            ("PROGRAMFILES(X86)", ("Google", "Chrome", "Application", "chrome.exe")),
+            ("LOCALAPPDATA", ("Google", "Chrome", "Application", "chrome.exe")),
+            ("PROGRAMFILES", ("Chromium", "Application", "chrome.exe")),
+            ("PROGRAMFILES(X86)", ("Microsoft", "Edge", "Application", "msedge.exe")),
+            ("PROGRAMFILES", ("Microsoft", "Edge", "Application", "msedge.exe")),
+        )
+        raw = [os.path.join(base, *parts) for env_var, parts in specs if (base := os.environ.get(env_var))]
+    elif sys.platform == "darwin":
+        raw = [
+            "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+            "/Applications/Chromium.app/Contents/MacOS/Chromium",
+        ]
+    else:
+        raw = [
+            "/usr/bin/chromium",
+            "/usr/bin/google-chrome",
+            "/usr/bin/chromium-browser",
+            "/usr/bin/google-chrome-stable",
+        ]
+    seen: set[str] = set()
+    out: list[str] = []
+    for path in raw:
+        norm = os.path.normpath(path)
+        key = norm.lower() if sys.platform == "win32" else norm
+        if key not in seen:
+            seen.add(key)
+            out.append(path)
+    return out
+
+
+def find_browser_executable(executable: Optional[str] = None) -> Optional[str]:
+    """Resolve the browser executable for :func:`login_wizard`.
+
+    Resolution order:
+    1. Explicit *executable* argument (raises :class:`SessionError` if missing).
+    2. ``VINTED_BROWSER_PATH`` environment variable (raises :class:`SessionError` if missing).
+    3. Platform-appropriate installed Chrome/Chromium/Edge binary.
+    4. ``None`` (fall back to Playwright's bundled Chromium).
+    """
+    if executable:
+        candidate = os.path.expanduser(executable)
+        if not os.path.isfile(candidate):
+            raise SessionError(f"browser executable not found: {executable}")
+        return candidate
+    env_path = os.environ.get("VINTED_BROWSER_PATH")
+    if env_path:
+        candidate = os.path.expanduser(env_path)
+        if not os.path.isfile(candidate):
+            raise SessionError(f"VINTED_BROWSER_PATH executable not found: {env_path}")
+        return candidate
+    for candidate in _browser_candidates():
+        if os.path.isfile(candidate):
+            return candidate
+    return None
+
+
 def login_wizard(domain: Optional[str] = None, path: Optional[str] = None, timeout_s: int = 600,
                  executable: Optional[str] = None) -> dict:
     """Open a dedicated browser, let the user log in, and store that session.
@@ -275,8 +336,7 @@ def login_wizard(domain: Optional[str] = None, path: Optional[str] = None, timeo
     except ImportError as e:  # pragma: no cover - optional dependency
         raise SessionError("the wizard needs playwright: pip install 'vinted-mcp[browser]'") from e
     tld = domain or _cfg.DOMAIN
-    exe = executable or next((p for p in ("/usr/bin/chromium", "/usr/bin/google-chrome", "/usr/bin/chromium-browser")
-                              if os.path.exists(p)), None)
+    exe = find_browser_executable(executable)
     with sync_playwright() as pw:
         ctx = pw.chromium.launch_persistent_context(
             WIZARD_PROFILE, headless=False, executable_path=exe, locale=_cfg.locale(tld),
@@ -416,8 +476,18 @@ def session_info(path: Optional[str] = None) -> dict:
     access = _jwt(cookies.get("access_token_web"))
     refresh = _jwt(cookies.get("refresh_token_web"))
     user_id = access.get("sub") or refresh.get("sub")
+    now = time.time()
+    access_exp = access.get("exp") if isinstance(access.get("exp"), int) else None
+    refresh_exp = refresh.get("exp") if isinstance(refresh.get("exp"), int) else None
+    access_expired = access_exp is not None and access_exp <= now
+    refresh_expired = refresh_exp is not None and refresh_exp <= now
+    has_refresh = bool(cookies.get("refresh_token_web"))
+    can_refresh = has_refresh and not refresh_expired
     if user_id:
-        state = "signed_in"
+        if (access_expired or not cookies.get("access_token_web")) and not can_refresh:
+            state = "expired"
+        else:
+            state = "signed_in"
     elif access or refresh or cookies.get("anon_id"):
         state = "anonymous"
     elif any(cookies.get(name) for name in _cfg.AUTH_COOKIES):
@@ -429,16 +499,16 @@ def session_info(path: Optional[str] = None) -> dict:
         "session_state": state,
         "domain": session.get("domain") or _cfg.DOMAIN,
         "source": session.get("source"),
-        "has_refresh_token": bool(cookies.get("refresh_token_web")),
+        "has_refresh_token": has_refresh,
     }
     if user_id:
         info["user_id"] = user_id
     for name, claims in (("access_token", access), ("refresh_token", refresh)):
         exp = claims.get("exp")
         if isinstance(exp, int):
-            info[f"{name}_expires_in_s"] = int(exp - time.time())
+            info[f"{name}_expires_in_s"] = int(exp - now)
     return info
 
 
-__all__ = ["SessionError", "build_client", "import_browser", "import_cookie_text", "login_wizard", "parse_cookie_text",
-           "read_browser_cookies", "recover_session", "session_info"]
+__all__ = ["SessionError", "build_client", "find_browser_executable", "import_browser", "import_cookie_text",
+           "login_wizard", "parse_cookie_text", "read_browser_cookies", "recover_session", "session_info"]

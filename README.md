@@ -93,7 +93,7 @@ The tools never type passwords. You give them a session once:
 
 | Method | Command | Best for |
 |---|---|---|
-| **Login window** (recommended) | `vinted login --wizard` | Any account (Google, Apple, email). Opens a dedicated Chromium window; log in and it closes by itself. The session belongs to the library alone. |
+| **Login window** (recommended) | `vinted login --wizard` | Any account (Google, Apple, email). Use `--browser-path PATH` or `VINTED_BROWSER_PATH` to select an installed browser. Opens a dedicated Chromium window; log in and it closes by itself. The session belongs to the library alone. |
 | Import a browser | `vinted login --browser firefox` (or `chromium`, `chrome`, `brave`, `edge`, `vivaldi`; `--profile "Profile 1"`) | Already logged in there. Reads and decrypts the browser's cookie store (Linux/macOS). |
 | Paste cookies | `vinted login --cookies-file cookies.txt` (`-` = stdin) | Any browser or Windows. Accepts a `Cookie:` header, a JSON export or a Netscape `cookies.txt`. |
 | Environment | `VINTED_COOKIES="access_token_web=…; refresh_token_web=…"` | Headless agents and CI. |
@@ -486,7 +486,7 @@ flowchart LR
 
 ## Troubleshooting
 
-`session_status` reports whether the local session is `missing`, `anonymous`, `signed_in`, or `unknown` (opaque tokens). It reads local claims only; it does not check whether Vinted will accept the session.
+`session_status` reports whether the local session is `missing`, `anonymous`, `expired`, `signed_in`, or `unknown` (opaque tokens). A session with expired access and a potentially usable refresh token still reports `signed_in`. Restart the MCP server after changing accounts. It reads local claims only; it does not check whether Vinted will accept the session.
 
 | Symptom | Cause and fix |
 |---|---|
