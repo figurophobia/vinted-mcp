@@ -77,6 +77,11 @@ for device signals, return `checkout_url` for the user to finish.
 
 ## Flow B — sell
 
+For MCP photo uploads, choose local `photo_paths` or public HTTPS `photo_urls` (up to 20 images, 20 MiB each).
+Use one source per call. For profile photos use `photo_path` or `photo_url`. Relisting only accepts local paths.
+When `VINTED_ALLOW_PHOTO_PATHS=0`, local photo arguments are disabled. Reuse `photo_ids` with the matching
+`upload_session_id` after correcting a rejected draft. Check for an existing listing before retrying.
+
 1. **Prepare** — `suggest_category(text)` → leaf `catalog_id`; `listing_options(catalog_id)` → required
    attributes (e.g. `video_game_platform`, `condition`) and `package_sizes` (`8` = 5 kg, `9` = 10 kg, `10` = 20 kg
    for consoles); `find_brand("nintendo", catalog_id)` → `brand_id`.

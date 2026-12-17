@@ -248,9 +248,24 @@ or HTML to render.
 | Tool | Required args | What it does |
 |---|---|---|
 | `message_all_likers` | `message` | Seller: message everyone who favourited your active listings (or one item), optionally attaching an offer at `price` or `discount_percent` off the listed price |
-| `listing_from_photos` | `photo_paths` | Upload photos once and propose a listing: category guessed from the photos, required attributes, brand, package sizes and prices (Vinted's recommendation, similar sold items, active listings) |
+| `listing_from_photos` | `photo_paths` or `photo_urls` | Upload photos once and propose a listing: category guessed from the photos, required attributes, brand, package sizes and prices (Vinted's recommendation, similar sold items, active listings) |
 | `negotiate_offer` | `conversation_id`, `floor` | Seller auto-negotiation, one step: accept a pending offer >= floor, otherwise reject and counter down a concession ladder (never below floor), or remind the buyer of the current price |
 | `relist_item` | `item` | Take a listing down and publish it again (new photos recommended: re-used photos may be flagged as a duplicate) |
+
+#### Photo sources for MCP writes
+
+Use either local `photo_paths` or public HTTPS `photo_urls` with `listing_from_photos`, `publish_item`,
+`edit_item`, `update_draft` and `send_message`. For example, call `listing_from_photos` with
+`{"photo_urls": ["https://example.com/front.jpg", "https://example.com/back.jpg"]}`.
+Use `photo_url` or `photo_path` for `update_profile`. Supplied photos replace the existing set on listing and draft edits.
+
+The server downloads up to 20 images in order (JPEG, PNG, WebP or HEIC/HEIF, up to 20 MiB each).
+Use direct links that work without signing in. Temporary downloads are removed after the call.
+Local uploads remain enabled by default. Set `VINTED_ALLOW_PHOTO_PATHS=0` on the MCP server to disable
+local photo arguments. The CLI and Python client continue to accept local paths.
+
+If the final listing request returns a JSON validation error, keep `photo_ids` and `upload_session_id`
+together to reuse the uploads after correcting the listing. Check for an existing listing before retrying.
 
 #### Checkout (4, only with `--allow-checkout`)
 
